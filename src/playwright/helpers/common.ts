@@ -151,8 +151,10 @@ export class LoginHelper {
   }
 
   async signOut() {
-    await this.page.click(SETTINGS_PAGE_COMPONENTS.userSettingsMenu);
-    await this.page.click(SETTINGS_PAGE_COMPONENTS.signOut);
+    await this.page
+      .getByTestId(SETTINGS_PAGE_COMPONENTS.userSettingsMenu)
+      .click();
+    await this.page.getByTestId(SETTINGS_PAGE_COMPONENTS.signOut).click();
     await this.uiHelper.verifyHeading("Select a sign-in method");
   }
 
@@ -315,15 +317,13 @@ export class LoginHelper {
   private async handleGithubPopupReauth(popup: Page) {
     await popup.waitForLoadState();
 
-    // Check for popup closure for up to 10 seconds before proceeding
-    for (let attempts = 0; attempts < 10 && !popup.isClosed(); attempts++) {
-      await this.page.waitForTimeout(1000); // Using page here because if the popup closes automatically, it throws an error during the wait
+    // Give an already-authorized session a moment to close on its own.
+    if (!popup.isClosed()) {
+      await popup.waitForEvent("close", { timeout: 10_000 }).catch(() => {});
     }
 
     const locator = popup.locator("button.js-oauth-authorize-btn");
     if (!popup.isClosed() && (await locator.isVisible())) {
-      await popup.locator("body").click();
-      await locator.waitFor();
       await locator.click();
     }
   }
@@ -332,21 +332,21 @@ export class LoginHelper {
     await new Promise<void>((resolve) => {
       this.page.once("popup", async (popup) => {
         await popup.waitForLoadState();
-        const locator = popup
+        const accountLink = popup
           .getByRole("link", { name: email, exact: false })
           .first();
-        await popup.waitForTimeout(3000);
-        await locator.waitFor({ state: "visible" });
-        await locator.click({ force: true });
-        await popup.waitForTimeout(3000);
+        await accountLink.waitFor({ state: "visible", timeout: 30_000 });
+        await accountLink.click({ force: true });
 
-        await popup
-          .locator("[name=Passwd]")
-          .fill(process.env.GOOGLE_USER_PASS as string);
-        await popup.locator("[name=Passwd]").press("Enter");
-        await popup.waitForTimeout(3500);
-        await popup.locator("[name=totpPin]").fill(this.getGoogle2FAOTP());
-        await popup.locator("[name=totpPin]").press("Enter");
+        const password = popup.locator("[name=Passwd]");
+        await password.waitFor({ state: "visible", timeout: 30_000 });
+        await password.fill(process.env.GOOGLE_USER_PASS as string);
+        await password.press("Enter");
+
+        const totpPin = popup.locator("[name=totpPin]");
+        await totpPin.waitFor({ state: "visible", timeout: 30_000 });
+        await totpPin.fill(this.getGoogle2FAOTP());
+        await totpPin.press("Enter");
         await popup
           .getByRole("button", { name: /Continue|Weiter/ })
           .click({ timeout: 60000 });
@@ -365,19 +365,15 @@ export class LoginHelper {
     }
   }
 
-  getLoginBtnSelector(): string {
-    return 'MuiListItem-root li.MuiListItem-root button.MuiButton-root:has(span.MuiButton-label:text("Log in"))';
-  }
-
   async clickOnGHloginPopup() {
     const isLoginRequiredVisible = await this.uiHelper.isTextVisible("Sign in");
     if (isLoginRequiredVisible) {
       await this.uiHelper.clickButton("Sign in");
       await this.uiHelper.clickButton("Log in");
       await this.checkAndReauthorizeGithubApp();
-      await this.page.waitForSelector(this.getLoginBtnSelector(), {
-        state: "detached",
-      });
+      await this.page
+        .getByRole("button", { name: "Log in", exact: true })
+        .waitFor({ state: "detached" });
     } else {
       console.log(
         '"Log in" button is not visible. Skipping login popup actions.',
@@ -407,7 +403,9 @@ export class LoginHelper {
 
   async keycloakLogin(username: string, password: string) {
     await this.page.goto("/");
-    await this.page.waitForSelector('p:has-text("Sign in using OIDC")');
+    await this.page
+      .getByText("Sign in using OIDC", { exact: true })
+      .waitFor({ state: "visible" });
 
     const [popup] = await Promise.all([
       this.page.waitForEvent("popup"),
@@ -432,7 +430,7 @@ export class LoginHelper {
       await popup.waitForEvent("close", { timeout: 2000 });
       return "Login successful";
     } catch (e) {
-      const usernameError = popup.locator("id=input-error");
+      const usernameError = popup.locator("#input-error");
       if (await usernameError.isVisible()) {
         await popup.close();
         return "User does not exist";
@@ -469,7 +467,9 @@ export class LoginHelper {
       await popup.locator("#login_field").fill(username, { timeout: 5000 });
       const cookieLocator = popup.locator("#wcpConsentBannerCtrl");
       if (await cookieLocator.isVisible()) {
-        await popup.click('button:has-text("Reject")', { timeout: 5000 });
+        await popup
+          .getByRole("button", { name: "Reject", exact: true })
+          .click({ timeout: 5000 });
       }
       await popup.locator("#password").click({ timeout: 5000 });
       await popup.locator("#password").fill(password, { timeout: 5000 });
@@ -496,7 +496,9 @@ export class LoginHelper {
 
   async githubLogin(username: string, password: string, twofactor: string) {
     await this.page.goto("/");
-    await this.page.waitForSelector('p:has-text("Sign in using GitHub")');
+    await this.page
+      .getByText("Sign in using GitHub", { exact: true })
+      .waitFor({ state: "visible" });
 
     const [popup] = await Promise.all([
       this.page.waitForEvent("popup"),
@@ -521,9 +523,12 @@ export class LoginHelper {
 
     return this.handleGitHubPopupLogin(popup, username, password, twofactor);
   }
+
   async microsoftAzureLogin(username: string, password: string) {
     await this.page.goto("/");
-    await this.page.waitForSelector('p:has-text("Sign in using Microsoft")');
+    await this.page
+      .getByText("Sign in using Microsoft", { exact: true })
+      .waitFor({ state: "visible" });
 
     const [popup] = await Promise.all([
       this.page.waitForEvent("popup"),
@@ -535,33 +540,30 @@ export class LoginHelper {
     if (popup.url().startsWith(process.env.RHDH_BASE_URL as string)) {
       // an active microsoft session is already logged in and the popup will automatically close
       return "Already logged in";
-    } else {
-      try {
-        await popup.locator("[name=loginfmt]").click();
-        await popup
-          .locator("[name=loginfmt]")
-          .fill(username, { timeout: 5000 });
-        await popup
-          .locator('[type=submit]:has-text("Next")')
-          .click({ timeout: 5000 });
+    }
 
-        await popup.locator("[name=passwd]").click();
-        await popup.locator("[name=passwd]").fill(password, { timeout: 5000 });
-        await popup
-          .locator('[type=submit]:has-text("Sign in")')
-          .click({ timeout: 5000 });
-        await popup
-          .locator('[type=button]:has-text("No")')
-          .click({ timeout: 15000 });
-        return "Login successful";
-      } catch (e) {
-        const usernameError = popup.locator("id=usernameError");
-        if (await usernameError.isVisible()) {
-          return "User does not exist";
-        } else {
-          throw e;
-        }
+    try {
+      await popup.locator("[name=loginfmt]").click();
+      await popup.locator("[name=loginfmt]").fill(username, { timeout: 5000 });
+      await popup.getByRole("button", { name: "Next", exact: true }).click({
+        timeout: 5000,
+      });
+
+      await popup.locator("[name=passwd]").click();
+      await popup.locator("[name=passwd]").fill(password, { timeout: 5000 });
+      await popup.getByRole("button", { name: "Sign in", exact: true }).click({
+        timeout: 5000,
+      });
+      await popup.getByRole("button", { name: "No", exact: true }).click({
+        timeout: 15000,
+      });
+      return "Login successful";
+    } catch (e) {
+      const usernameError = popup.locator("#usernameError");
+      if (await usernameError.isVisible()) {
+        return "User does not exist";
       }
+      throw e;
     }
   }
 

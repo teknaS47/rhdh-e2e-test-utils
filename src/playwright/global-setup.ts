@@ -57,10 +57,19 @@ async function deployKeycloak(): Promise<void> {
   // Check if Keycloak is already running
   if (await keycloak.isRunning()) {
     console.log("Keycloak is already running, skipping deployment");
+    // Edge TLS route must advertise https:// in OIDC discovery (token 302 otherwise).
+    await keycloak.ensureHostnameUrl();
+    // Still need an admin session so configureForRHDH can create/repair the realm.
+    await keycloak.connect({
+      baseUrl: keycloak.keycloakUrl,
+      username: keycloak.deploymentConfig.adminUser,
+      password: keycloak.deploymentConfig.adminPassword,
+    });
   } else {
     await keycloak.deploy();
-    await keycloak.configureForRHDH();
   }
+  // Idempotent: creates realm/client/users on first run; no-ops conflicts after.
+  await keycloak.configureForRHDH();
 
   // Set environment variables for RHDH integration
   const realm = DEFAULT_KEYCLOAK_CONFIG.realm;

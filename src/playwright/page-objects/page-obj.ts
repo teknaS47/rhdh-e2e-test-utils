@@ -29,8 +29,8 @@ export const BACKSTAGE_SHOWCASE_COMPONENTS = {
 };
 
 export const SETTINGS_PAGE_COMPONENTS = {
-  userSettingsMenu: 'button[data-testid="user-settings-menu"]',
-  signOut: 'li[data-testid="sign-out"]',
+  userSettingsMenu: "user-settings-menu",
+  signOut: "sign-out",
 };
 
 export const ROLES_PAGE_COMPONENTS = {
