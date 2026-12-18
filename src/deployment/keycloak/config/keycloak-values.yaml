@@ -67,19 +67,14 @@ extraEnvVars:
     value: admin
   - name: KEYCLOAK_ADMIN_PASSWORD
     value: admin123
-  # Frontend URL is set at deploy time from the OpenShift route (KC_HOSTNAME_URL).
-  # Without it, discovery advertises http:// token endpoints and edge Redirect → 302
-  # breaks RHDH's OIDC code exchange ("expected 200 OK, got: 302 Found").
   - name: KC_HOSTNAME_STRICT
     value: "false"
   - name: KC_HOSTNAME_STRICT_HTTPS
-    value: "true"
+    value: "false"
   - name: KC_HTTP_ENABLED
     value: "true"
   - name: KC_PROXY
     value: "edge"
-  - name: KC_PROXY_HEADERS
-    value: "xforwarded"
   - name: JAVA_OPTS_APPEND
     value: "-Djava.net.preferIPv4Stack=true -Xms256m -Xmx512m"
 

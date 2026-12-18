@@ -50,17 +50,8 @@ export class KeycloakHelper {
 
     await this._deployWithHelm();
     await this._createRoute();
-    await this._syncHostnameUrlFromRoute();
     await this._waitForKeycloak();
     await this._initializeAdminClient();
-  }
-
-  /**
-   * Point Keycloak's frontend URL at the OpenShift route so OIDC discovery
-   * advertises https:// endpoints that match edge TLS (no http→https 302 on token).
-   */
-  async ensureHostnameUrl(): Promise<void> {
-    await this._syncHostnameUrlFromRoute();
   }
 
   /**
@@ -729,9 +720,7 @@ export class KeycloakHelper {
   }
 
   private async _createRoute(): Promise<void> {
-    // Edge TLS is required on OpenShift: an HTTP-only route returns 503 on
-    // https://*.apps.* (what getRouteLocation / browsers use). The router cert
-    // is the cluster wildcard, not a self-signed Keycloak cert.
+    // Use plain HTTP route (no TLS) for test environments to avoid self-signed certificate issues
     const routeManifest = `
 apiVersion: route.openshift.io/v1
 kind: Route
@@ -748,35 +737,10 @@ spec:
     weight: 100
   port:
     targetPort: http
-  tls:
-    termination: edge
-    insecureEdgeTerminationPolicy: Redirect
   wildcardPolicy: None
 `;
 
     await $`echo ${routeManifest} | kubectl apply -f -`;
-  }
-
-  private async _syncHostnameUrlFromRoute(): Promise<void> {
-    const routeUrl = await this.getRouteLocation();
-    // Edge TLS route: always use https for the Keycloak frontend URL.
-    this.keycloakUrl = routeUrl.replace(/^http:\/\//, "https://");
-
-    const { namespace, releaseName } = this.deploymentConfig;
-    const current = await $({
-      stdio: ["pipe", "pipe", "pipe"],
-      nothrow: true,
-    })`kubectl get statefulset ${releaseName} -n ${namespace} -o jsonpath={.spec.template.spec.containers[0].env[?(@.name=="KC_HOSTNAME_URL")].value}`;
-    const currentUrl = String(current.stdout ?? "").trim();
-
-    if (currentUrl === this.keycloakUrl) {
-      this._log(`Keycloak KC_HOSTNAME_URL already ${this.keycloakUrl}`);
-      return;
-    }
-
-    this._log(`Setting Keycloak KC_HOSTNAME_URL=${this.keycloakUrl}`);
-    await runQuietUnlessFailure`kubectl set env statefulset/${releaseName} -n ${namespace} KC_HOSTNAME_URL=${this.keycloakUrl} KC_HOSTNAME_STRICT_HTTPS=true KC_PROXY_HEADERS=xforwarded`;
-    await runQuietUnlessFailure`kubectl rollout status statefulset/${releaseName} -n ${namespace} --timeout=300s`;
   }
 
   async getRouteLocation(): Promise<string> {
